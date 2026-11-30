@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-11-30T13:13:44+01:00",
-  "active_account": "TokaiTeio#97373",
+  "last_updated": "2026-11-30T13:48:13+01:00",
+  "active_account": "Peasant#46528",
   "accounts": {
     "Subarashi#13357": {
       "gold": 12250,
@@ -73,9 +73,9 @@
       "updated_at": "2026-11-30T13:13:44+01:00"
     },
     "Peasant#46528": {
-      "gold": 29775,
+      "gold": 30125,
       "gems": 1290,
-      "updated_at": "2026-11-29T19:44:03+01:00"
+      "updated_at": "2026-11-30T13:48:13+01:00"
     },
     "SchoolPrisoner#44684": {
       "gold": 51100,
