@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-12-11T08:13:11+01:00",
-  "active_account": "UnknownAccount",
+  "last_updated": "2026-12-11T08:48:32+01:00",
+  "active_account": "RonkeyDLuffy#39505",
   "accounts": {
     "Subarashi#13357": {
       "gold": 33425,
@@ -8,9 +8,9 @@
       "updated_at": "2026-12-10T21:00:25+01:00"
     },
     "RonkeyDLuffy#39505": {
-      "gold": 7675,
+      "gold": 8525,
       "gems": 9150,
-      "updated_at": "2026-12-10T10:42:00+01:00"
+      "updated_at": "2026-12-11T08:48:32+01:00"
     },
     "Piediny_MTG#76661": {
       "gold": 10500,
