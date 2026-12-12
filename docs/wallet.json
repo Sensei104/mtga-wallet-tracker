@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-12-12T19:35:19+01:00",
-  "active_account": "Azdora#70655",
+  "last_updated": "2026-12-12T20:49:30+01:00",
+  "active_account": "UnknownAccount",
   "accounts": {
     "Subarashi#13357": {
       "gold": 26125,
@@ -93,9 +93,9 @@
       "updated_at": "2026-12-12T12:42:24+01:00"
     },
     "UnknownAccount": {
-      "gold": 124725,
-      "gems": 830,
-      "updated_at": "2026-12-11T15:50:34+01:00"
+      "gold": 89850,
+      "gems": 20,
+      "updated_at": "2026-12-12T20:49:30+01:00"
     }
   }
 }
