@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-12-13T18:25:48+01:00",
-  "active_account": "Peasant#46528",
+  "last_updated": "2026-12-13T18:59:16+01:00",
+  "active_account": "SchoolPrisoner#44684",
   "accounts": {
     "Subarashi#13357": {
       "gold": 26875,
@@ -78,9 +78,9 @@
       "updated_at": "2026-12-13T18:25:48+01:00"
     },
     "SchoolPrisoner#44684": {
-      "gold": 51850,
+      "gold": 52800,
       "gems": 4630,
-      "updated_at": "2026-12-12T21:25:01+01:00"
+      "updated_at": "2026-12-13T18:59:16+01:00"
     },
     "GoblinGooner#18664": {
       "gold": 37100,
