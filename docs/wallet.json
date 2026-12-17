@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-12-16T20:43:56+01:00",
-  "active_account": "Subarashi#13357",
+  "last_updated": "2026-12-17T11:00:18+01:00",
+  "active_account": "UnknownAccount",
   "accounts": {
     "Subarashi#13357": {
       "gold": 27325,
@@ -93,9 +93,9 @@
       "updated_at": "2026-12-16T20:09:56+01:00"
     },
     "UnknownAccount": {
-      "gold": 89850,
-      "gems": 20,
-      "updated_at": "2026-12-12T20:49:30+01:00"
+      "gold": 27425,
+      "gems": 2740,
+      "updated_at": "2026-12-17T11:00:18+01:00"
     }
   }
 }
