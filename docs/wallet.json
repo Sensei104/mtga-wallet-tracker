@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-12-27T19:49:41+01:00",
-  "active_account": "Peasant#46528",
+  "last_updated": "2026-12-27T20:22:52+01:00",
+  "active_account": "SchoolPrisoner#44684",
   "accounts": {
     "Cherubino#46284": {
       "gold": 2600,
@@ -88,9 +88,9 @@
       "updated_at": "2026-12-27T19:49:41+01:00"
     },
     "SchoolPrisoner#44684": {
-      "gold": 54275,
+      "gold": 56075,
       "gems": 9030,
-      "updated_at": "2026-12-25T19:52:57+01:00"
+      "updated_at": "2026-12-27T20:22:52+01:00"
     },
     "GoblinGooner#18664": {
       "gold": 47650,
