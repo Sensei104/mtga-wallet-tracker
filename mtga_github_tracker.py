@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 DEFAULT_LOG_PATH = Path(
@@ -13,7 +14,9 @@ REPO_ROOT = Path(__file__).resolve().parent
 WALLET_JSON_PATH = REPO_ROOT / "docs" / "wallet.json"
 REPO_URL = "https://github.com/Sensei104/mtga-wallet-tracker.git"
 
-# --- WHITELIST FISSA DEI 20 ACCOUNT AUTORIZZATI ---
+MAX_TAIL_BYTES = 40 * 1024 * 1024  # Ultimi 40 MB: lettura istantanea anche su log enormi
+HEAD_BYTES = 2 * 1024 * 1024       # Primi 2 MB: fallback login iniziale
+
 ALLOWED_ACCOUNTS = [
     "Cherubino#46284",
     "Subarashi#13357",
@@ -39,40 +42,92 @@ ALLOWED_ACCOUNTS = [
 ALLOWED_MAP = {acc.lower(): acc for acc in ALLOWED_ACCOUNTS}
 
 
-def parse_log(log_path: Path) -> dict:
-    if not log_path.exists():
-        raise FileNotFoundError(f"File di log non trovato: {log_path}")
+def log(msg: str) -> None:
+    ts = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(f"[{ts}] {msg}", flush=True)
 
-    text = log_path.read_text(encoding="utf-8", errors="replace")
 
-    account = None
+def read_log_fast(log_path: Path) -> tuple[str, str]:
+    size = log_path.stat().st_size
+    with open(log_path, "rb") as f:
+        if size <= MAX_TAIL_BYTES:
+            full = f.read().decode("utf-8", errors="replace")
+            return full, full
+        head = f.read(HEAD_BYTES).decode("utf-8", errors="replace")
+        f.seek(size - MAX_TAIL_BYTES)
+        tail = f.read().decode("utf-8", errors="replace")
+        return head, tail
 
+
+def extract_account_from_text(text: str) -> str | None:
     login_matches = re.findall(
         r"Logged in successfully\.\s*Display Name:\s*([^\r\n]+)",
         text,
         flags=re.IGNORECASE,
     )
     if login_matches:
-        account = login_matches[-1].strip()
+        return login_matches[-1].strip()
 
-    if not account:
-        auth_matches = re.findall(
-            r'authenticateResponse.{0,400}?(?:screenName|displayName)\\?"\s*:\s*\\?"([^"\\\r\n]+)',
-            text,
-            flags=re.IGNORECASE | re.DOTALL,
+    auth_matches = re.findall(
+        r'authenticateResponse.{0,400}?(?:screenName|displayName)\\?"\s*:\s*\\?"([^"\\\r\n]+)',
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if auth_matches:
+        return auth_matches[-1].strip()
+
+    last_pos = -1
+    found_allowed = None
+    text_lower = text.lower()
+    for acc_lower, acc_canon in ALLOWED_MAP.items():
+        pos = text_lower.rfind(acc_lower)
+        if pos > last_pos:
+            last_pos = pos
+            found_allowed = acc_canon
+    if found_allowed:
+        return found_allowed
+
+    return None
+
+
+def parse_log(log_path: Path, account_fallback: str | None = None) -> dict:
+    if not log_path.exists():
+        raise FileNotFoundError(f"File di log non trovato: {log_path}")
+
+    head_text, tail_text = read_log_fast(log_path)
+
+    login_iter = list(
+        re.finditer(
+            r"Logged in successfully\.\s*Display Name:\s*([^\r\n]+)",
+            tail_text,
+            flags=re.IGNORECASE,
         )
-        if auth_matches:
-            account = auth_matches[-1].strip()
+    )
 
-    if not account:
-        for pattern in [
-            r'\\?"(?:screenName|displayName|AccountName)\\?"\s*:\s*\\?"([^"\\\r\n]+#\d+)\\?"',
-            r'\\?"(?:screenName|displayName|playerName|AccountName)\\?"\s*:\s*\\?"([^"\\\r\n]+)\\?"',
-        ]:
-            matches = re.findall(pattern, text, flags=re.IGNORECASE)
-            if matches:
-                account = matches[0].strip()
-                break
+    if login_iter:
+        last_login = login_iter[-1]
+        account = last_login.group(1).strip()
+        start_idx = max(0, last_login.start() - 5000)
+        session_text = tail_text[start_idx:]
+    else:
+        session_text = tail_text
+        account = (
+            extract_account_from_text(tail_text)
+            or extract_account_from_text(head_text)
+            or (account_fallback.strip() if account_fallback else None)
+        )
+
+        if not account:
+            prev_log = log_path.with_name("Player-prev.log")
+            if prev_log.exists():
+                try:
+                    _, prev_tail = read_log_fast(prev_log)
+                    prev_acc = extract_account_from_text(prev_tail)
+                    if prev_acc and prev_acc.lower() in ALLOWED_MAP:
+                        account = prev_acc
+                        log(f"Auto-login rilevato: recuperato account '{account}' da Player-prev.log")
+                except Exception:
+                    pass
 
     gold = None
     gems = None
@@ -82,7 +137,7 @@ def parse_log(log_path: Path) -> dict:
         r'\\?"Gold\\?"\s*:\s*(\d+)',
         r'\\?"goldTotal\\?"\s*:\s*(\d+)',
     ]:
-        g_matches = re.findall(g_pat, text)
+        g_matches = re.findall(g_pat, session_text)
         if g_matches:
             gold = int(g_matches[-1])
             break
@@ -92,7 +147,7 @@ def parse_log(log_path: Path) -> dict:
         r'\\?"Gems\\?"\s*:\s*(\d+)',
         r'\\?"gemsTotal\\?"\s*:\s*(\d+)',
     ]:
-        d_matches = re.findall(d_pat, text)
+        d_matches = re.findall(d_pat, session_text)
         if d_matches:
             gems = int(d_matches[-1])
             break
@@ -133,8 +188,18 @@ def sanitize_accounts(accounts: dict) -> tuple[dict, list[str]]:
     return ordered, removed
 
 
+def cleanup_stale_git_lock() -> None:
+    lock_file = REPO_ROOT / ".git" / "index.lock"
+    if lock_file.exists():
+        try:
+            if time.time() - lock_file.stat().st_mtime > 60:
+                lock_file.unlink()
+                log("Rimosso .git/index.lock rimasto bloccato.")
+        except Exception as e:
+            log(f"Avviso: impossibile rimuovere index.lock: {e}")
+
+
 def run_git(args: list[str]) -> subprocess.CompletedProcess:
-    """Esegue git completamente nascosto senza aprire finestre CMD su Windows."""
     kwargs = {}
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
@@ -148,7 +213,7 @@ def run_git(args: list[str]) -> subprocess.CompletedProcess:
     env["GCM_INTERACTIVE"] = "never"
 
     return subprocess.run(
-        ["git", *args],
+        ["git", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=10", *args],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -158,27 +223,34 @@ def run_git(args: list[str]) -> subprocess.CompletedProcess:
     )
 
 
-def git_sync_before_update() -> None:
-    fetch_res = run_git(["fetch", REPO_URL, "main"])
+def run_git_retry(args: list[str], retries: int = 3, base_delay: float = 2.0) -> subprocess.CompletedProcess:
+    last_res = None
+    for attempt in range(1, retries + 1):
+        last_res = run_git(args)
+        if last_res.returncode == 0:
+            return last_res
+        err = (last_res.stderr or last_res.stdout or "").strip()
+        if attempt < retries:
+            wait_s = base_delay * attempt
+            log(f"Tentativo git {args[0]} {attempt}/{retries} fallito ({err}). Riprovo tra {int(wait_s)}s...")
+            time.sleep(wait_s)
+    return last_res
+
+
+def save_wallet(wallet_path: Path, data: dict) -> None:
+    wallet_path.parent.mkdir(parents=True, exist_ok=True)
+    wallet_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def git_sync_before_update() -> bool:
+    cleanup_stale_git_lock()
+    fetch_res = run_git_retry(["fetch", REPO_URL, "main"], retries=3, base_delay=2.0)
     if fetch_res.returncode != 0:
-        print(f"Avviso: git fetch non riuscito: {fetch_res.stderr.strip()}")
-        return
+        log(f"Avviso: git fetch non riuscito: {fetch_res.stderr.strip()}")
+        return False
 
-    ff_res = run_git(["merge", "--ff-only", "FETCH_HEAD"])
-    if ff_res.returncode == 0:
-        return
-
-    other_dirty = run_git(["status", "--porcelain", "--", ".", ":(exclude)docs/wallet.json"])
-    other_commits = run_git(["diff", "--name-only", "FETCH_HEAD...HEAD", "--", ".", ":(exclude)docs/wallet.json"])
-    if other_dirty.stdout.strip() or other_commits.stdout.strip():
-        if not other_dirty.stdout.strip():
-            rebase_res = run_git(["rebase", "FETCH_HEAD"])
-            if rebase_res.returncode != 0:
-                run_git(["rebase", "--abort"])
-                print("Avviso: rebase automatico non riuscito, salto reset per preservare i file locali.")
-        else:
-            print("Avviso: modifiche locali su altri file, salto reset automatico.")
-        return
+    if run_git(["merge", "--ff-only", "FETCH_HEAD"]).returncode == 0:
+        return True
 
     local_data = load_wallet(WALLET_JSON_PATH)
     if run_git(["reset", "--hard", "FETCH_HEAD"]).returncode == 0:
@@ -191,53 +263,51 @@ def git_sync_before_update() -> None:
             if not rem_val or str(val.get("updated_at", "")) > str(rem_val.get("updated_at", "")):
                 remote_data["accounts"][canon] = val
         remote_data["accounts"], _ = sanitize_accounts(remote_data["accounts"])
-        WALLET_JSON_PATH.write_text(
-            json.dumps(remote_data, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        save_wallet(WALLET_JSON_PATH, remote_data)
+    return True
 
 
-def save_wallet(wallet_path: Path, data: dict) -> None:
-    wallet_path.parent.mkdir(parents=True, exist_ok=True)
-    wallet_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-
-def git_push_wallet(commit_label: str) -> None:
+def git_push_wallet(commit_label: str, fetched_ok: bool) -> None:
+    cleanup_stale_git_lock()
     status = run_git(["status", "--porcelain", "docs/wallet.json"])
-    if not status.stdout.strip():
-        print("Nessuna modifica in docs/wallet.json da inviare.")
-        return
+    if status.stdout.strip():
+        add_res = run_git(["add", "docs/wallet.json"])
+        if add_res.returncode != 0:
+            raise RuntimeError(f"git add fallito: {add_res.stderr.strip()}")
 
-    add_res = run_git(["add", "docs/wallet.json"])
-    if add_res.returncode != 0:
-        raise RuntimeError(f"git add fallito: {add_res.stderr.strip()}")
+        msg = f"{commit_label} ({dt.datetime.now().strftime('%Y-%m-%d %H:%M')})"
+        commit_res = run_git(["commit", "-m", msg])
+        if commit_res.returncode != 0:
+            raise RuntimeError(f"git commit fallito: {commit_res.stderr.strip()}")
+    else:
+        ahead = run_git(["rev-list", "--count", "FETCH_HEAD..HEAD"]) if fetched_ok else None
+        if not ahead or ahead.returncode != 0 or ahead.stdout.strip() == "0":
+            log("Nessuna modifica in docs/wallet.json da inviare.")
+            return
 
-    msg = f"{commit_label} ({dt.datetime.now().strftime('%Y-%m-%d %H:%M')})"
-    commit_res = run_git(["commit", "-m", msg])
-    if commit_res.returncode != 0:
-        raise RuntimeError(f"git commit fallito: {commit_res.stderr.strip()}")
-
-    push_res = run_git(["push", REPO_URL, "HEAD:main"])
+    push_res = run_git_retry(["push", REPO_URL, "HEAD:main"], retries=3, base_delay=2.0)
     if push_res.returncode != 0:
-        raise RuntimeError(f"git push fallito: {push_res.stderr.strip()}")
+        raise RuntimeError(f"git push fallito dopo 3 tentativi: {push_res.stderr.strip()}")
 
-    print("Push completato su GitHub.")
+    log("Push completato su GitHub.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Aggiorna docs/wallet.json da MTGA Player.log e fa push su GitHub.")
     parser.add_argument("--log", type=Path, default=DEFAULT_LOG_PATH, help="Percorso del file Player.log")
+    parser.add_argument("--account-fallback", type=str, default=None, help="Nickname di fallback in auto-login")
     parser.add_argument("--no-push", action="store_true", help="Aggiorna solo il file locale senza eseguire git push")
     args = parser.parse_args()
 
-    parsed = parse_log(args.log)
+    parsed = parse_log(args.log, account_fallback=args.account_fallback)
     raw_account = parsed["account"]
     canonical_account = ALLOWED_MAP.get(raw_account.lower())
 
-    print(f"Rilevato -> Account: {raw_account} | Gold: {parsed['gold']} | Gems: {parsed['gems']}")
+    log(f"Rilevato -> Account: {raw_account} | Gold: {parsed['gold']} | Gems: {parsed['gems']}")
 
+    fetched_ok = False
     if not args.no_push:
-        git_sync_before_update()
+        fetched_ok = git_sync_before_update()
 
     data = load_wallet(WALLET_JSON_PATH)
     data["accounts"], removed = sanitize_accounts(data.get("accounts", {}))
@@ -245,16 +315,15 @@ def main() -> None:
         data["active_account"] = None
 
     if not canonical_account:
-        print(f"Account '{raw_account}' non nella lista dei 20 autorizzati: aggiornamento saldo ignorato.")
+        log(f"Account '{raw_account}' non nella lista dei 20 autorizzati: aggiornamento saldo ignorato.")
         if removed:
-            print(f"Rimossi account non autorizzati da wallet.json: {', '.join(removed)}")
             save_wallet(WALLET_JSON_PATH, data)
             if not args.no_push:
-                git_push_wallet("Remove unauthorized accounts")
+                git_push_wallet("Remove unauthorized accounts", fetched_ok)
         return
 
     if parsed["gold"] is None and parsed["gems"] is None:
-        print("Attenzione: non ho trovato valori di Gold o Gems nel log. Verifica che 'Detailed Logs' sia attivo in MTGA.")
+        log("Attenzione: nessun valore di Gold o Gems trovato nella sessione corrente del Player.log.")
         return
 
     existing = data["accounts"].get(canonical_account, {})
@@ -272,10 +341,10 @@ def main() -> None:
     data["last_updated"] = now_iso
 
     save_wallet(WALLET_JSON_PATH, data)
-    print(f"Aggiornato: {WALLET_JSON_PATH}")
+    log(f"Aggiornato: {WALLET_JSON_PATH}")
 
     if not args.no_push:
-        git_push_wallet(f"Update wallet for {canonical_account}")
+        git_push_wallet(f"Update wallet for {canonical_account}", fetched_ok)
 
 
 if __name__ == "__main__":
