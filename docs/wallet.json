@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-12-28T21:59:18+01:00",
-  "active_account": "Eternaldragon#36277",
+  "last_updated": "2026-12-28T23:44:25+01:00",
+  "active_account": "Peasant#46528",
   "accounts": {
     "Cherubino#46284": {
       "gold": 2600,
@@ -83,9 +83,9 @@
       "updated_at": "2026-12-27T19:15:18+01:00"
     },
     "Peasant#46528": {
-      "gold": 43425,
+      "gold": 44775,
       "gems": 1290,
-      "updated_at": "2026-12-27T19:49:41+01:00"
+      "updated_at": "2026-12-28T23:44:25+01:00"
     },
     "SchoolPrisoner#44684": {
       "gold": 56075,
