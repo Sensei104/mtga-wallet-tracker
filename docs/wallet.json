@@ -1,6 +1,6 @@
 {
-  "last_updated": "2026-12-31T21:00:21+01:00",
-  "active_account": "GoblinGooner#18664",
+  "last_updated": "2026-12-31T21:37:39+01:00",
+  "active_account": "ArmpitZealot#90503",
   "accounts": {
     "Cherubino#46284": {
       "gold": 2600,
@@ -98,9 +98,9 @@
       "updated_at": "2026-12-31T21:00:21+01:00"
     },
     "ArmpitZealot#90503": {
-      "gold": 31400,
+      "gold": 33000,
       "gems": 7200,
-      "updated_at": "2026-12-30T20:12:42+01:00"
+      "updated_at": "2026-12-31T21:37:39+01:00"
     }
   }
 }
